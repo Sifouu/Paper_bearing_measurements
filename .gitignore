@@ -1,0 +1,56 @@
+# MATLAB autosave files
+*.asv
+*.m~
+
+# MATLAB temporary files
+*.mex*
+*.mat
+slprj/
+
+# Compiled files
+*.o
+*.obj
+*.exe
+
+# Python files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+*.log
+
+# Output files (uncomment if you don't want to track these)
+# figures/
+# *.png
+# *.jpg
+# *.gif
+# *.mp4
+
+# Data files (uncomment if you don't want to track large data files)
+# *.csv
+# *.txt
+
+# Temporary and cache files
+*.tmp
+*.bak
+*.cache
