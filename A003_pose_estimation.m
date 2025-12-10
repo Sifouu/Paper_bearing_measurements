@@ -51,20 +51,91 @@ display('_______________________________________________________________')
 %%% Observer parameters
 % Multiple Bearings observer :
 
+% ============================================================================
+% NEW INITIALIZATION - PHYSICALLY MOTIVATED (START)
+% ============================================================================
 
-P2{1}      = 1*eye(12);
-Q2         = dt_camera*eye(6);
-V2         = 3*dt_imu*eye(12);
+% Noise parameters from sensor specifications
+n_w_var = [0.001, 0.001, 0.001];   % Gyroscope variance (rad²/s²)
+n_a_var = [0.01, 0.01, 0.01];      % Accelerometer variance (m²/s⁴)
+bearing_var = 0.001;                % Bearing measurement variance
+mag_var = [0.01, 0.01, 0.1];       % Magnetometer variance (z-axis higher)
 
-P3{1}      = 1*eye(12);
-Q3_mag     = dt_magnetometer*eye(3);
-Q3_cam     = 100*dt_camera*eye(3);
-V3         = 3*dt_imu*eye(12);
+% ============================================================================
+% FREQUENCY-ADAPTIVE SCALING (Camera Rate Compensation)
+% ============================================================================
+% Key insight: Lower camera rates need different tuning to maintain convergence
+% - Q should scale with measurement interval (longer gaps -> more valuable measurements)
+% - P should be larger initially to trust measurements more
+% - V should be reduced to trust IMU integration more between sparse updates
+
+dt_ratio_camera = dt_camera / dt_imu;          % IMU steps per camera measurement
+camera_rate_factor = 200 / frequency_camera;   % Baseline 200 Hz reference
+
+% For low camera rates (< 150 Hz), scale parameters adaptively
+if frequency_camera < 150
+    P_scale = camera_rate_factor;              % Increase initial uncertainty
+    V_scale_factor = 1.0 / camera_rate_factor; % Reduce process noise (trust model more)
+else
+    P_scale = 1.0;                             % Standard scaling
+    V_scale_factor = 1.0;
+end
+
+% Double Bearing (DB) Observer
+% State: [p_I(3); v_I(3); e_B_3(3); p_land_2_B(3)]
+P2{1} = diag([10*P_scale, 10*P_scale, 10*P_scale, ...       % Position uncertainty (m²)
+              1*P_scale, 1*P_scale, 1*P_scale, ...           % Velocity uncertainty (m²/s²)
+              0.5*P_scale, 0.5*P_scale, 0.5*P_scale, ...     % e_B_3 direction uncertainty
+              25*P_scale, 25*P_scale, 25*P_scale]);          % p_land_2_B uncertainty (m²)
+
+% Frequency-adaptive Q: Scale with measurement interval
+% Rationale: Longer gaps between measurements -> measurements more valuable -> lower Q
+Q2 = bearing_var * sqrt(dt_ratio_camera) * eye(6);         % 2 bearing measurements, 3D each
+
+V2 = V_scale_factor * diag([n_a_var(1)*dt_imu^2, n_a_var(2)*dt_imu^2, n_a_var(3)*dt_imu^2, ...  % Position
+           n_a_var(1)*dt_imu,   n_a_var(2)*dt_imu,   n_a_var(3)*dt_imu, ...    % Velocity
+           n_w_var(1)*dt_imu,   n_w_var(2)*dt_imu,   n_w_var(3)*dt_imu, ...    % e_B_3
+           0.0001, 0.0001, 0.0001]);                                             % p_land_2_B (nearly constant)
+
+% Single Bearing (SB) Observer
+% State: [p_I(3); v_I(3); e_B_3(3); m_B(3)]
+P3{1} = diag([10*P_scale, 10*P_scale, 10*P_scale, ...       % Position uncertainty (m²)
+              1*P_scale, 1*P_scale, 1*P_scale, ...           % Velocity uncertainty (m²/s²)
+              0.5*P_scale, 0.5*P_scale, 0.5*P_scale, ...     % e_B_3 direction uncertainty
+              0.1*P_scale, 0.1*P_scale, 0.5*P_scale]);       % m_B magnetic field uncertainty
+
+Q3_mag = diag(mag_var);                                      % Magnetometer noise (anisotropic)
+Q3_cam = bearing_var * sqrt(dt_ratio_camera) * eye(3);      % Single bearing measurement (frequency-adaptive)
+
+V3 = V_scale_factor * diag([n_a_var(1)*dt_imu^2, n_a_var(2)*dt_imu^2, n_a_var(3)*dt_imu^2, ...  % Position
+           n_a_var(1)*dt_imu,   n_a_var(2)*dt_imu,   n_a_var(3)*dt_imu, ...    % Velocity
+           n_w_var(1)*dt_imu,   n_w_var(2)*dt_imu,   n_w_var(3)*dt_imu, ...    % e_B_3
+           0.0001, 0.0001, 0.001]);                                              % m_B (nearly constant, z higher)
+
+% Display adaptation info
+fprintf('Camera Rate: %d Hz (dt = %.4f s)\n', frequency_camera, dt_camera);
+fprintf('Adaptive Scaling: P_scale = %.2f, V_scale = %.2f\n', P_scale, V_scale_factor);
+fprintf('Initial trace(P2) = %.2f, Initial trace(P3) = %.2f\n', trace(P2{1}), trace(P3{1}));
+
+% ============================================================================
+% NEW INITIALIZATION - PHYSICALLY MOTIVATED (END)
+% ============================================================================
 
 %%% Initial conditions
+% ============================================================================
+% NEW INITIALIZATION - PHYSICALLY MOTIVATED (START)
+% ============================================================================
 q           = [1;0;0;0];
 
-x2              = ones(12,1);
+% Better initial guesses (adjust based on your scenario)
+p_init = [0; 0; 0];              % Start at origin or use prior info
+v_init = [0; 0; 0];              % Assume initially at rest
+e_B_3_init = [0; 0; 1];          % Vertical direction guess
+e_B_3_init = e_B_3_init / norm(e_B_3_init);  % Ensure unit vector
+
+% DB Observer - use known landmark position as initial guess
+p_land_2_B_init = p_land_2_I;
+x2              = [p_init; v_init; e_B_3_init; p_land_2_B_init];
 XX2             = [x2];
 p_I_hat2        = [x2(1:3)];
 v_I_hat2        = [x2(4:6)];
@@ -73,7 +144,9 @@ p_land_2_B_hat2 = [x2(10:12)];
 R_hat2          = cell(1,1);
 R_hat2{1}       = eye(3);
 
-x3              = ones(12,1);
+% SB Observer - use known magnetic field as initial guess
+m_B_init = m_I;
+x3              = [p_init; v_init; e_B_3_init; m_B_init];
 XX3             = [x3];
 p_I_hat3        = [x3(1:3)];
 v_I_hat3        = [x3(4:6)];
@@ -81,6 +154,10 @@ e_B_3_hat3      = [x3(7:9)];
 m_B_hat3        = [x3(10:12)];
 R_hat3          = cell(1,1);
 R_hat3{1}       = eye(3);
+
+% ============================================================================
+% NEW INITIALIZATION - PHYSICALLY MOTIVATED (END)
+% ============================================================================
 
 
 % define R_bar matrix in Martin 2017, becareful cross(v1,v2) shouldn't be 0
@@ -111,6 +188,13 @@ i     = 0;
 i_cam = 1;
 i_mag = 1;
 distemp = 0;
+
+% Track trace(P) for convergence analysis
+trace_P2 = zeros(1, length(time_imu)+1);
+trace_P3 = zeros(1, length(time_imu)+1);
+trace_P2(1) = trace(P2{1});
+trace_P3(1) = trace(P3{1});
+
 % start the estimation procedure
 tic;  % Start timer
 for i_imu=1:length(time_imu)
@@ -251,6 +335,10 @@ for i_imu=1:length(time_imu)
      MM3_mag = eye(3);
      Q3_mag  = MM3_mag*kron(eye(1),diag(n_mag.^2))*MM3_mag'+0.01*eye(3);%ny^2*eye(3*5);%
 
+    % Store trace(P) for convergence monitoring
+    trace_P2(i_imu+1) = trace(P2{i_imu+1});
+    trace_P3(i_imu+1) = trace(P3{i_imu+1});
+
     XX2=[XX2  x2];
     XX3=[XX3  x3];
     
@@ -292,15 +380,18 @@ p_land_2_B_imu = p_land_2_B_imu(:,1:length(time_imu));
 m_B_mag        = m_B_mag(:,1:length(time_magnetometer));
 
 
+p_land_1_I_imu = ALLFUNCS.downsample_my_data(p_land_1_I,1/dt,frequency_imu)
+
+
 % DB
-p_I_hat2(:,2:end)        = p_I_hat2(:,2:end)  + p_land_1_I(:,3:end);
+p_I_hat2(:,2:end)        = p_I_hat2(:,2:end)  + p_land_1_I_imu(:,3:end);
 p_I_hat2                 = p_I_hat2(:,1:length(time_imu));
 v_I_hat2                 = v_I_hat2(:,1:length(time_imu));
 e_B_3_hat2               = e_B_3_hat2(:,1:length(time_imu));
 p_land_2_B_hat2          = p_land_2_B_hat2(:,1:length(time_imu));
 
 % SB
-p_I_hat3(:,2:end)    = p_I_hat3(:,2:end) + p_land_1_I(:,3:end);
+p_I_hat3(:,2:end)    = p_I_hat3(:,2:end) + p_land_1_I_imu(:,3:end);
 p_I_hat3             = p_I_hat3(:,1:length(time_imu));
 v_I_hat3             = v_I_hat3(:,1:length(time_imu));
 e_B_3_hat3           = e_B_3_hat3(:,1:length(time_imu));

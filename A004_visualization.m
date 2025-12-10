@@ -126,3 +126,42 @@ set(gcf,'Position',[ 409    85   831   793])
         xlabel('Time (s)','interpreter', 'latex');
         saveas(figure(3), 'figures/Simulation_Normal_ED_magnetic_vector_measurement_SB', 'png');   
 %%
+
+% Plot trace(P) convergence for both observers
+figure(4)
+set(gcf,'Position',[ 409    85   900   450])
+    subplot(1, 2, 1);
+        plot(time_imu, trace_P2(2:end),'LineWidth', 2,'color','blue')
+        hold on
+        grid on
+        xlabel('Time (s)','interpreter', 'latex', 'FontSize', 12);
+        ylabel('$\mathrm{trace}(P)$','interpreter','latex','FontSize',15)
+        title('Double Bearing (DB) Observer','interpreter','latex','FontSize',14)
+        xlim([0 max(time_imu)])
+        
+    subplot(1, 2, 2);
+        plot(time_imu, trace_P3(2:end),'LineWidth', 2,'color','red')
+        hold on
+        grid on
+        xlabel('Time (s)','interpreter', 'latex', 'FontSize', 12);
+        ylabel('$\mathrm{trace}(P)$','interpreter','latex','FontSize',15)
+        title('Single Bearing (SB) Observer','interpreter','latex','FontSize',14)
+        xlim([0 max(time_imu)])
+
+    saveas(figure(4), 'figures/Simulation_Normal_ED_trace_P_convergence_DB_and_SB', 'png');
+
+% Combined plot for comparison
+figure(5)
+set(gcf,'Position',[ 409    285   700   400])
+    plot(time_imu, trace_P2(2:end),'LineWidth', 2,'DisplayName','DB Observer','color','blue')
+    hold on
+    plot(time_imu, trace_P3(2:end),'LineWidth', 2,'DisplayName','SB Observer','color','red')
+    grid on
+    xlabel('Time (s)','interpreter', 'latex', 'FontSize', 12);
+    ylabel('$\mathrm{trace}(P)$','interpreter','latex','FontSize',15)
+    title('State Covariance Convergence','interpreter','latex','FontSize',14)
+    legend('show','interpreter','latex', 'FontSize', 12,'location','best')
+    xlim([0 max(time_imu)])
+    
+    saveas(figure(5), 'figures/Simulation_Normal_ED_trace_P_combined_DB_and_SB', 'png');
+%%

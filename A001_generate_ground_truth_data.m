@@ -82,9 +82,7 @@ eta_B_4 = [];
 eta_B_5 = [];                      
 
 % Initial conditions :
-R{1}       =   expm([0     0   pi/2; ...
-                     0     0   0; ...
-                    -pi/2  0   0 ]);
+R{1} = rotz(pi/2) * rotx(pi/2);
 wn_scale   = 10;                % to sacale the frequency of the position
 m_B        = m_I;
 p_land_2_B = p_land_2_I;
@@ -99,7 +97,7 @@ e_B_3      = [];
 distemp    = 0;
 q_real     = [];
 % Ground truth data generation
-bearing_covariance = 0*0.001;
+bearing_covariance = 0.001;
 noise_y = sqrt(bearing_covariance)*randn(1,length(time));
 n_y = [sqrt(bearing_covariance),sqrt(bearing_covariance),sqrt(bearing_covariance)];
 for i=1:1:length(time)
@@ -138,7 +136,37 @@ for i=1:1:length(time)
     eta_B_5(:,i) = -(R{i}'*(p_I(:,i)-p_land_5_I)+noise_y(1,i))/norm(R{i}'*(p_I(:,i)-p_land_5_I)+noise_y(1,i));
 
     if i<length(time)
-        p_land_1_I=[p_land_1_I p_land_1_I(:,i)+0.1*dt*[1;1;1]];
+        % ========================================================================
+        % TRAJECTOIRE RECTANGULAIRE pour p_land_1_I
+        % ========================================================================
+        % Paramètres du rectangle
+        rect_width = 1.0;          % Largeur (axe x)
+        rect_height = 0.6;         % Hauteur (axe y)
+        p_corner = [1.5; -0.3; 0]; % Coin inférieur gauche
+        
+        % Diviser le temps en 4 segments (un par côté)
+        period = t_final;          % Période complète pour parcourir le rectangle
+        t_normalized = mod(time(i+1), period) / period;  % Temps normalisé [0,1]
+        
+        % Calculer la position sur le rectangle
+        if t_normalized < 0.25  % Côté bas (gauche -> droite)
+            progress = t_normalized / 0.25;
+            p_land_1_I = [p_land_1_I, p_corner + [rect_width * progress; 0; 0]];
+            
+        elseif t_normalized < 0.5  % Côté droit (bas -> haut)
+            progress = (t_normalized - 0.25) / 0.25;
+            p_land_1_I = [p_land_1_I, p_corner + [rect_width; rect_height * progress; 0]];
+            
+        elseif t_normalized < 0.75  % Côté haut (droite -> gauche)
+            progress = (t_normalized - 0.5) / 0.25;
+            p_land_1_I = [p_land_1_I, p_corner + [rect_width * (1-progress); rect_height; 0]];
+            
+        else  % Côté gauche (haut -> bas)
+            progress = (t_normalized - 0.75) / 0.25;
+            p_land_1_I = [p_land_1_I, p_corner + [0; rect_height * (1-progress); 0]];
+        end
+        
+        % Note: Vitesse constante sur chaque côté, changement brusque aux coins
     end
     % True linear velocity in the inertial frame
     if i>1  % i>1 beacause v_x_I=v_y_I=v_z_I=[];
@@ -153,7 +181,7 @@ for i=1:1:length(time)
         a_x_I = [a_x_I  (v_x_I(i-1)-v_x_I(i-2))/dt];
         a_y_I = [a_y_I  (v_y_I(i-1)-v_y_I(i-2))/dt];
         a_z_I = [a_z_I  (v_z_I(i-1)-v_z_I(i-2))/dt-g];
-        a_B   =[a_B R{i-2}'*[a_x_I(i-2); a_y_I(i-2); a_z_I(i-2)]]; 
+        a_B   =[a_B R{i-1}'*[a_x_I(i-2); a_y_I(i-2); a_z_I(i-2)]]; 
     end
 
     % Auxilary state
@@ -164,8 +192,10 @@ for i=1:1:length(time)
 
     % Magnetic field in the body frame
     if i<length(time)
-        m_B = [m_B m_B(:,i)-dt*wx*m_B(:,i)];
-        p_land_2_B=[p_land_2_B p_land_2_B(:,i)-dt*wx*p_land_2_B(:,i)];
+        m_B = [m_B R{i+1}'*m_I];
+        p_land_2_B = [p_land_2_B R{i+1}'*p_land_2_I];
+        % m_B = [m_B m_B(:,i)-dt*wx*m_B(:,i)];
+        % p_land_2_B=[p_land_2_B p_land_2_B(:,i)-dt*wx*p_land_2_B(:,i)];
     end
    
     
